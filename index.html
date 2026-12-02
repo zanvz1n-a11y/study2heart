@@ -2327,10 +2327,10 @@
       }
     }
 
-    function connectNotificationAudioSource(ctx, source) {
+    function connectNotificationAudioSource(ctx, source, volume = 2.5) {
       const gain = ctx.createGain();
       const compressor = ctx.createDynamicsCompressor();
-      gain.gain.value = 2.5;
+      gain.gain.value = volume;
       compressor.threshold.value = -6;
       compressor.knee.value = 0;
       compressor.ratio.value = 8;
@@ -2339,6 +2339,26 @@
       source.connect(gain);
       gain.connect(compressor);
       compressor.connect(ctx.destination);
+    }
+
+    function getAudioBufferNormalizationGain(audioBuffer) {
+      let sumOfSquares = 0;
+      let peak = 0;
+      let sampleCount = 0;
+      for (let channel = 0; channel < audioBuffer.numberOfChannels; channel++) {
+        const samples = audioBuffer.getChannelData(channel);
+        for (let i = 0; i < samples.length; i++) {
+          const magnitude = Math.abs(samples[i]);
+          sumOfSquares += samples[i] * samples[i];
+          peak = Math.max(peak, magnitude);
+          sampleCount += 1;
+        }
+      }
+      if (!sampleCount || !peak) return 1;
+      const rms = Math.sqrt(sumOfSquares / sampleCount);
+      const targetRms = Math.pow(10, -12 / 20);
+      const peakCeiling = Math.pow(10, -1 / 20);
+      return Math.min(16, targetRms / rms, peakCeiling / peak);
     }
 
     function showTimerFinishedNotification() {
@@ -2446,7 +2466,7 @@
         if (audioBuffer) {
           const source = ctx.createBufferSource();
           source.buffer = audioBuffer;
-          connectNotificationAudioSource(ctx, source);
+          connectNotificationAudioSource(ctx, source, getAudioBufferNormalizationGain(audioBuffer));
           source.start(startAt);
           scheduledNotificationSources.push(source);
         } else {
@@ -2477,20 +2497,22 @@
       }
       const dataUrl = await getSoundDataUrl(soundId);
       if (dataUrl) {
-        activeAudioPlayer = new Audio(dataUrl);
         try {
           const ctx = getNotificationAudioContext();
           if (ctx) {
+            const audioData = await fetch(dataUrl).then(response => response.arrayBuffer());
+            const audioBuffer = await ctx.decodeAudioData(audioData);
+            activeAudioPlayer = new Audio(dataUrl);
             const source = ctx.createMediaElementSource(activeAudioPlayer);
-            connectNotificationAudioSource(ctx, source);
+            connectNotificationAudioSource(ctx, source, getAudioBufferNormalizationGain(audioBuffer));
             if (ctx.state !== 'running') await ctx.resume();
+          } else {
+            activeAudioPlayer = new Audio(dataUrl);
           }
-          activeAudioPlayer.play().catch(error => {
-            console.warn('Notification audio playback warning:', error);
-            playBuiltInSoftChime();
-          });
+          await activeAudioPlayer.play();
         } catch (error) {
           console.warn('Notification audio playback warning:', error);
+          if (!activeAudioPlayer) activeAudioPlayer = new Audio(dataUrl);
           activeAudioPlayer.play().catch(playBuiltInSoftChime);
         }
       } else {
