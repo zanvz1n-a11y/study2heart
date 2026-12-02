@@ -2717,7 +2717,8 @@
             scheduledNotificationDeadline = null;
           }
           isExtraPhase = true;
-          if (!scheduledForThisDeadline && !showTimerFinishedNotification()) {
+          showTimerFinishedNotification();
+          if (!scheduledForThisDeadline) {
             playNotificationSoundById(appState.activeSoundId);
           }
         }
