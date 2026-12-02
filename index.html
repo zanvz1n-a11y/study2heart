@@ -2327,6 +2327,20 @@
       }
     }
 
+    function connectNotificationAudioSource(ctx, source) {
+      const gain = ctx.createGain();
+      const compressor = ctx.createDynamicsCompressor();
+      gain.gain.value = 2.5;
+      compressor.threshold.value = -6;
+      compressor.knee.value = 0;
+      compressor.ratio.value = 8;
+      compressor.attack.value = 0.003;
+      compressor.release.value = 0.15;
+      source.connect(gain);
+      gain.connect(compressor);
+      compressor.connect(ctx.destination);
+    }
+
     function showTimerFinishedNotification() {
       if (!document.hidden || !('Notification' in window) || Notification.permission !== 'granted') return false;
       try {
@@ -2361,7 +2375,7 @@
             gain.gain.exponentialRampToValueAtTime(0.18, ctx.currentTime + idx * 0.14 + 0.04);
             gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + idx * 0.14 + 0.65);
             osc.connect(gain);
-            gain.connect(ctx.destination);
+            connectNotificationAudioSource(ctx, gain);
             osc.start(ctx.currentTime + idx * 0.14);
             osc.stop(ctx.currentTime + idx * 0.14 + 0.7);
           });
@@ -2400,7 +2414,7 @@
         gain.gain.exponentialRampToValueAtTime(0.18, noteStart + 0.04);
         gain.gain.exponentialRampToValueAtTime(0.0001, noteStart + 0.65);
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        connectNotificationAudioSource(ctx, gain);
         osc.start(noteStart);
         osc.stop(noteStart + 0.7);
         scheduledNotificationSources.push(osc);
@@ -2432,7 +2446,7 @@
         if (audioBuffer) {
           const source = ctx.createBufferSource();
           source.buffer = audioBuffer;
-          source.connect(ctx.destination);
+          connectNotificationAudioSource(ctx, source);
           source.start(startAt);
           scheduledNotificationSources.push(source);
         } else {
@@ -2464,7 +2478,21 @@
       const dataUrl = await getSoundDataUrl(soundId);
       if (dataUrl) {
         activeAudioPlayer = new Audio(dataUrl);
-        activeAudioPlayer.play().catch(() => playBuiltInSoftChime());
+        try {
+          const ctx = getNotificationAudioContext();
+          if (ctx) {
+            const source = ctx.createMediaElementSource(activeAudioPlayer);
+            connectNotificationAudioSource(ctx, source);
+            if (ctx.state !== 'running') await ctx.resume();
+          }
+          activeAudioPlayer.play().catch(error => {
+            console.warn('Notification audio playback warning:', error);
+            playBuiltInSoftChime();
+          });
+        } catch (error) {
+          console.warn('Notification audio playback warning:', error);
+          activeAudioPlayer.play().catch(playBuiltInSoftChime);
+        }
       } else {
         playBuiltInSoftChime();
       }
